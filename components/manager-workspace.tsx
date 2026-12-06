@@ -4,7 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Inbox, Mail, Phone, User } from "lucide-react";
+import {
+  Inbox,
+  Mail,
+  MessageSquareText,
+  Phone,
+  Sparkles,
+  User,
+} from "lucide-react";
 import {
   type Lead,
   type LeadPriority,
@@ -58,6 +65,33 @@ function leadsEqual(a: Lead[], b: Lead[]) {
       lead.id === b[index]?.id &&
       lead.status === b[index]?.status &&
       lead.priority === b[index]?.priority
+  );
+}
+
+function LeadAiBlocks() {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="rounded-md border border-dashed bg-muted/30 p-3">
+        <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
+          <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" />
+          Результат AI-анализа
+        </div>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          Анализ ещё не выполнен. AI-обработка будет подключена на следующем
+          этапе.
+        </p>
+      </div>
+      <div className="rounded-md border border-dashed bg-muted/30 p-3">
+        <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
+          <MessageSquareText className="h-4 w-4 shrink-0 text-muted-foreground" />
+          Подготовленный ответ клиенту
+        </div>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          Ответ ещё не подготовлен. Готовый ответ появится здесь после
+          подключения AI.
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -238,6 +272,7 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
                 <p className="text-xs text-muted-foreground">
                   Получена {formatDate(lead.createdAt)}
                 </p>
+                <LeadAiBlocks />
               </CardContent>
             </Card>
           ))}
