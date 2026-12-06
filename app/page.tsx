@@ -2,9 +2,26 @@ import { Bot, Plus } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NewLeadForm } from "@/components/new-lead-form";
 import { ManagerWorkspace } from "@/components/manager-workspace";
-import { mockLeads } from "@/lib/data";
+import { isDatabaseAvailable } from "@/lib/db";
+import { getAllLeads, type Lead } from "@/lib/models";
+import { mockLeads } from "@/lib/mock-data";
 
-export default function HomePage() {
+export const dynamic = "force-dynamic";
+
+async function getLeads(): Promise<Lead[]> {
+  if (await isDatabaseAvailable()) {
+    try {
+      return await getAllLeads();
+    } catch {
+      // fall through to mock data
+    }
+  }
+  return mockLeads;
+}
+
+export default async function HomePage() {
+  const leads = await getLeads();
+
   return (
     <div className="container mx-auto px-4 py-8 sm:py-12">
       <header className="mb-8 space-y-3 sm:mb-12">
@@ -35,7 +52,7 @@ export default function HomePage() {
           </CardContent>
         </Card>
 
-        <ManagerWorkspace leads={mockLeads} />
+        <ManagerWorkspace leads={leads} />
       </div>
     </div>
   );

@@ -1,23 +1,77 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { Send } from "lucide-react";
+import { createLeadSchema } from "@/lib/validation";
+
+type FieldErrors = Partial<
+  Record<"clientName" | "contact" | "message", string>
+>;
 
 export function NewLeadForm() {
+  const router = useRouter();
   const [clientName, setClientName] = useState("");
   const [contact, setContact] = useState("");
   const [message, setMessage] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast("Сохранение заявок появится на следующем этапе");
+
+    const parsed = createLeadSchema.safeParse({
+      clientName,
+      contact,
+      message,
+    });
+
+    if (!parsed.success) {
+      const fieldErrors: FieldErrors = {};
+      for (const issue of parsed.error.issues) {
+        const field = issue.path[0] as keyof FieldErrors;
+        if (field && !fieldErrors[field]) {
+          fieldErrors[field] = issue.message;
+        }
+      }
+      setErrors(fieldErrors);
+      toast.error("Проверьте заполнение полей");
+      return;
+    }
+
+    setErrors({});
+    setIsLoading(true);
+
+    try {
+      const response = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed.data),
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        toast.error(data?.error || "Не удалось отправить заявку");
+        return;
+      }
+
+      setClientName("");
+      setContact("");
+      setMessage("");
+      toast.success("Заявка отправлена");
+      router.refresh();
+    } catch {
+      toast.error("Не удалось отправить заявку");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       <div className="space-y-2">
         <label htmlFor="clientName" className="text-sm font-medium">
           Имя клиента
@@ -28,7 +82,11 @@ export function NewLeadForm() {
           onChange={(e) => setClientName(e.target.value)}
           placeholder="Например: Анна Смирнова"
           className="h-11"
+          aria-invalid={Boolean(errors.clientName)}
         />
+        {errors.clientName && (
+          <p className="text-sm text-destructive">{errors.clientName}</p>
+        )}
       </div>
       <div className="space-y-2">
         <label htmlFor="contact" className="text-sm font-medium">
@@ -40,7 +98,11 @@ export function NewLeadForm() {
           onChange={(e) => setContact(e.target.value)}
           placeholder="client@example.com или +7 900 000-00-00"
           className="h-11"
+          aria-invalid={Boolean(errors.contact)}
         />
+        {errors.contact && (
+          <p className="text-sm text-destructive">{errors.contact}</p>
+        )}
       </div>
       <div className="space-y-2">
         <label htmlFor="message" className="text-sm font-medium">
@@ -52,12 +114,16 @@ export function NewLeadForm() {
           onChange={(e) => setMessage(e.target.value)}
           placeholder="Опишите вопрос или задачу клиента"
           rows={4}
+          aria-invalid={Boolean(errors.message)}
           className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         />
+        {errors.message && (
+          <p className="text-sm text-destructive">{errors.message}</p>
+        )}
       </div>
-      <Button type="submit" className="h-11 w-full px-6">
+      <Button type="submit" className="h-11 w-full px-6" disabled={isLoading}>
         <Send className="mr-2 h-4 w-4" />
-        Отправить заявку
+        {isLoading ? "Отправка..." : "Отправить заявку"}
       </Button>
     </form>
   );

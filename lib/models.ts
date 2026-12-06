@@ -9,6 +9,69 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import { TableName, IndexName } from "./schema";
 
+export type LeadStatus = "new" | "in_progress" | "done";
+export type LeadPriority = "high" | "medium" | "low";
+
+export interface Lead {
+  id: string;
+  clientName: string;
+  contact: string;
+  message: string;
+  status: LeadStatus;
+  priority: LeadPriority;
+  createdAt: string;
+}
+
+export const statusLabels: Record<LeadStatus, string> = {
+  new: "Новая",
+  in_progress: "В работе",
+  done: "Обработана",
+};
+
+export const priorityLabels: Record<LeadPriority, string> = {
+  high: "Высокий",
+  medium: "Средний",
+  low: "Низкий",
+};
+
+export const DEFAULT_LEAD_STATUS: LeadStatus = "new";
+export const DEFAULT_LEAD_PRIORITY: LeadPriority = "medium";
+
+export async function getAllLeads(): Promise<Lead[]> {
+  const result = await docClient.send(
+    new ScanCommand({
+      TableName: TableName.LEADS,
+    })
+  );
+  return (result.Items as Lead[]) ?? [];
+}
+
+export async function createLead(
+  data: Pick<Lead, "id" | "clientName" | "contact" | "message"> & {
+    status?: LeadStatus;
+    priority?: LeadPriority;
+  }
+): Promise<Lead> {
+  const lead: Lead = {
+    id: data.id,
+    clientName: data.clientName,
+    contact: data.contact,
+    message: data.message,
+    status: data.status ?? DEFAULT_LEAD_STATUS,
+    priority: data.priority ?? DEFAULT_LEAD_PRIORITY,
+    createdAt: new Date().toISOString(),
+  };
+
+  await docClient.send(
+    new PutCommand({
+      TableName: TableName.LEADS,
+      Item: lead,
+    })
+  );
+
+  return lead;
+}
+
 export interface Service {
   id: string;
   name: string;

@@ -7,7 +7,7 @@ import {
   type LeadStatus,
   priorityLabels,
   statusLabels,
-} from "@/lib/data";
+} from "@/lib/models";
 
 const statusStyles: Record<LeadStatus, string> = {
   new: "bg-blue-50 text-blue-700 border-blue-200",

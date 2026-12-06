@@ -6,6 +6,7 @@ import {
 
 export const TableName = {
   SERVICES: "services",
+  LEADS: "leads",
 } as const;
 
 export type TableName = (typeof TableName)[keyof typeof TableName];
@@ -32,6 +33,11 @@ export const TABLE_SCHEMAS: Record<TableName, TableSchema> = {
         Projection: { ProjectionType: "ALL" },
       },
     ],
+  },
+  [TableName.LEADS]: {
+    name: TableName.LEADS,
+    keySchema: [{ AttributeName: "id", KeyType: "HASH" }],
+    attributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
   },
 };
 
