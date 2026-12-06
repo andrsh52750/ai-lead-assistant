@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  Briefcase,
+  CalendarClock,
   Inbox,
   Mail,
   MessageSquareText,
@@ -266,12 +268,22 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
+                <div className="flex items-start gap-1.5 text-sm">
+                  <Briefcase className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span className="font-medium">{lead.service}</span>
+                </div>
                 <p className="text-sm leading-relaxed break-words text-foreground/90">
                   {lead.message}
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  Получена {formatDate(lead.createdAt)}
-                </p>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span>Получена {formatDate(lead.createdAt)}</span>
+                  {lead.deadline && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                      Желаемые сроки: {lead.deadline}
+                    </span>
+                  )}
+                </div>
                 <LeadAiBlocks />
               </CardContent>
             </Card>
