@@ -1,24 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { Send } from "lucide-react";
+import { CheckCircle2, Send } from "lucide-react";
 import { createLeadSchema } from "@/lib/validation";
 
 type FieldErrors = Partial<
-  Record<"clientName" | "contact" | "message", string>
+  Record<"clientName" | "contact" | "service" | "message" | "deadline", string>
 >;
 
 export function NewLeadForm() {
-  const router = useRouter();
   const [clientName, setClientName] = useState("");
   const [contact, setContact] = useState("");
+  const [service, setService] = useState("");
   const [message, setMessage] = useState("");
+  const [deadline, setDeadline] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [isLoading, setIsLoading] = useState(false);
+  const [isSent, setIsSent] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,7 +27,9 @@ export function NewLeadForm() {
     const parsed = createLeadSchema.safeParse({
       clientName,
       contact,
+      service,
       message,
+      deadline,
     });
 
     if (!parsed.success) {
@@ -38,6 +41,7 @@ export function NewLeadForm() {
         }
       }
       setErrors(fieldErrors);
+      setIsSent(false);
       toast.error("Проверьте заполнение полей");
       return;
     }
@@ -60,9 +64,11 @@ export function NewLeadForm() {
 
       setClientName("");
       setContact("");
+      setService("");
       setMessage("");
+      setDeadline("");
+      setIsSent(true);
       toast.success("Заявка отправлена");
-      router.refresh();
     } catch {
       toast.error("Не удалось отправить заявку");
     } finally {
@@ -71,8 +77,18 @@ export function NewLeadForm() {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-      <div className="space-y-2">
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+      {isSent && (
+        <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 animate-in fade-in slide-in-from-bottom-4 duration-500">
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+          <p>
+            Спасибо! Ваша заявка отправлена. Мы свяжемся с вами в ближайшее
+            время.
+          </p>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
         <label htmlFor="clientName" className="text-sm font-medium">
           Имя клиента
         </label>
@@ -88,7 +104,8 @@ export function NewLeadForm() {
           <p className="text-sm text-destructive">{errors.clientName}</p>
         )}
       </div>
-      <div className="space-y-2">
+
+      <div className="flex flex-col gap-2">
         <label htmlFor="contact" className="text-sm font-medium">
           Email или телефон
         </label>
@@ -104,15 +121,33 @@ export function NewLeadForm() {
           <p className="text-sm text-destructive">{errors.contact}</p>
         )}
       </div>
-      <div className="space-y-2">
+
+      <div className="flex flex-col gap-2">
+        <label htmlFor="service" className="text-sm font-medium">
+          Какая услуга интересует
+        </label>
+        <Input
+          id="service"
+          value={service}
+          onChange={(e) => setService(e.target.value)}
+          placeholder="Например: интеграция с CRM"
+          className="h-11"
+          aria-invalid={Boolean(errors.service)}
+        />
+        {errors.service && (
+          <p className="text-sm text-destructive">{errors.service}</p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2">
         <label htmlFor="message" className="text-sm font-medium">
-          Текст обращения
+          Описание задачи или потребности
         </label>
         <textarea
           id="message"
           value={message}
           onChange={(e) => setMessage(e.target.value)}
-          placeholder="Опишите вопрос или задачу клиента"
+          placeholder="Расскажите, что нужно сделать и какие есть требования"
           rows={4}
           aria-invalid={Boolean(errors.message)}
           className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -121,6 +156,27 @@ export function NewLeadForm() {
           <p className="text-sm text-destructive">{errors.message}</p>
         )}
       </div>
+
+      <div className="flex flex-col gap-2">
+        <label htmlFor="deadline" className="text-sm font-medium">
+          Желаемые сроки{" "}
+          <span className="font-normal text-muted-foreground">
+            (необязательно)
+          </span>
+        </label>
+        <Input
+          id="deadline"
+          value={deadline}
+          onChange={(e) => setDeadline(e.target.value)}
+          placeholder="Например: в течение двух недель"
+          className="h-11"
+          aria-invalid={Boolean(errors.deadline)}
+        />
+        {errors.deadline && (
+          <p className="text-sm text-destructive">{errors.deadline}</p>
+        )}
+      </div>
+
       <Button type="submit" className="h-11 w-full px-6" disabled={isLoading}>
         <Send className="mr-2 h-4 w-4" />
         {isLoading ? "Отправка..." : "Отправить заявку"}

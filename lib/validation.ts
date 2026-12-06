@@ -18,11 +18,17 @@ export const createLeadSchema = z.object({
       (value) => emailPattern.test(value) || phonePattern.test(value),
       "Укажите корректный email или телефон"
     ),
+  service: z
+    .string()
+    .trim()
+    .min(1, "Укажите, какая услуга интересует")
+    .max(200, "Название услуги слишком длинное"),
   message: z
     .string()
     .trim()
-    .min(1, "Введите текст обращения")
-    .max(5000, "Текст обращения слишком длинный"),
+    .min(1, "Опишите задачу или потребность")
+    .max(5000, "Описание слишком длинное"),
+  deadline: z.string().trim().max(200, "Срок слишком длинный").optional(),
 });
 
 export type CreateLeadInput = z.infer<typeof createLeadSchema>;

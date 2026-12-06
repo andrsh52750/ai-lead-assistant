@@ -16,7 +16,9 @@ export interface Lead {
   id: string;
   clientName: string;
   contact: string;
+  service: string;
   message: string;
+  deadline?: string;
   status: LeadStatus;
   priority: LeadPriority;
   createdAt: string;
@@ -47,7 +49,8 @@ export async function getAllLeads(): Promise<Lead[]> {
 }
 
 export async function createLead(
-  data: Pick<Lead, "id" | "clientName" | "contact" | "message"> & {
+  data: Pick<Lead, "id" | "clientName" | "contact" | "service" | "message"> & {
+    deadline?: string;
     status?: LeadStatus;
     priority?: LeadPriority;
   }
@@ -56,7 +59,9 @@ export async function createLead(
     id: data.id,
     clientName: data.clientName,
     contact: data.contact,
+    service: data.service,
     message: data.message,
+    deadline: data.deadline?.trim() ? data.deadline.trim() : undefined,
     status: data.status ?? DEFAULT_LEAD_STATUS,
     priority: data.priority ?? DEFAULT_LEAD_PRIORITY,
     createdAt: new Date().toISOString(),
