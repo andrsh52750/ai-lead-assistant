@@ -12,6 +12,16 @@ import { TableName, IndexName } from "./schema";
 export type LeadStatus = "new" | "in_progress" | "done";
 export type LeadPriority = "high" | "medium" | "low";
 
+export interface LeadAiAnalysis {
+  summary: string;
+  need: string;
+  priority: LeadPriority;
+  priorityReason: string;
+  nextStep: string;
+  draftReply: string;
+  analyzedAt: string;
+}
+
 export interface Lead {
   id: string;
   clientName: string;
@@ -22,6 +32,7 @@ export interface Lead {
   status: LeadStatus;
   priority: LeadPriority;
   createdAt: string;
+  aiAnalysis?: LeadAiAnalysis;
 }
 
 export const statusLabels: Record<LeadStatus, string> = {
@@ -104,6 +115,41 @@ export async function updateLead(
       UpdateExpression: `set ${updateExpr.join(", ")}`,
       ExpressionAttributeValues: exprValues,
       ExpressionAttributeNames: exprNames,
+      ConditionExpression: "attribute_exists(id)",
+      ReturnValues: "ALL_NEW",
+    })
+  );
+
+  return result.Attributes as Lead;
+}
+
+export async function getLeadById(id: string): Promise<Lead | null> {
+  const result = await docClient.send(
+    new GetCommand({
+      TableName: TableName.LEADS,
+      Key: { id },
+    })
+  );
+  return (result.Item as Lead) ?? null;
+}
+
+export async function saveLeadAnalysis(
+  id: string,
+  analysis: LeadAiAnalysis
+): Promise<Lead> {
+  const result = await docClient.send(
+    new UpdateCommand({
+      TableName: TableName.LEADS,
+      Key: { id },
+      UpdateExpression: "set #aiAnalysis = :aiAnalysis, #priority = :priority",
+      ExpressionAttributeNames: {
+        "#aiAnalysis": "aiAnalysis",
+        "#priority": "priority",
+      },
+      ExpressionAttributeValues: {
+        ":aiAnalysis": analysis,
+        ":priority": analysis.priority,
+      },
       ConditionExpression: "attribute_exists(id)",
       ReturnValues: "ALL_NEW",
     })

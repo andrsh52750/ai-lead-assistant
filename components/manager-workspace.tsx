@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -101,7 +102,8 @@ function leadsEqual(a: Lead[], b: Lead[]) {
     (lead, index) =>
       lead.id === b[index]?.id &&
       lead.status === b[index]?.status &&
-      lead.priority === b[index]?.priority
+      lead.priority === b[index]?.priority &&
+      lead.aiAnalysis?.analyzedAt === b[index]?.aiAnalysis?.analyzedAt
   );
 }
 
@@ -228,33 +230,125 @@ function LeadControls({ lead, isSaving, onUpdate }: LeadControlsProps) {
   );
 }
 
-function LeadAiBlocks() {
+interface LeadAiBlocksProps {
+  lead: Lead;
+  isAnalyzing: boolean;
+  onAnalyze: (lead: Lead, force?: boolean) => void;
+}
+
+function LeadAiBlocks({ lead, isAnalyzing, onAnalyze }: LeadAiBlocksProps) {
+  const analysis = lead.aiAnalysis;
+
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <div className="rounded-lg border border-dashed bg-muted/30 p-4">
-        <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-          <Sparkles className="h-4 w-4 shrink-0 text-electric" />
-          Результат AI-анализа
-        </div>
-        <p className="text-sm font-medium text-foreground">
-          AI-анализ ещё не выполнен
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Структурированный разбор обращения появится здесь после подключения
-          LLM.
-        </p>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => onAnalyze(lead, Boolean(analysis))}
+          disabled={isAnalyzing}
+        >
+          <Sparkles className="h-4 w-4" />
+          {isAnalyzing
+            ? "AI анализирует..."
+            : analysis
+              ? "Запустить анализ заново"
+              : "Запустить AI-анализ"}
+        </Button>
+        {analysis ? (
+          <span className="text-xs text-muted-foreground">
+            Проанализировано {formatDateTime(analysis.analyzedAt)}
+          </span>
+        ) : null}
       </div>
-      <div className="rounded-lg border border-dashed bg-muted/30 p-4">
-        <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-          <MessageSquareText className="h-4 w-4 shrink-0 text-electric" />
-          Подготовленный ответ клиенту
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-lg border bg-muted/30 p-4">
+          <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+            <Sparkles className="h-4 w-4 shrink-0 text-electric" />
+            Результат AI-анализа
+          </div>
+          {analysis ? (
+            <div className="space-y-3">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Краткая суть обращения
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-foreground/90">
+                  {analysis.summary}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Потребность клиента
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-foreground/90">
+                  {analysis.need}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Рекомендуемый приоритет
+                </p>
+                <p className="mt-1 flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${priorityStyles[analysis.priority]}`}
+                  >
+                    {priorityLabels[analysis.priority]}
+                  </span>
+                  {analysis.priorityReason ? (
+                    <span className="text-xs text-muted-foreground">
+                      {analysis.priorityReason}
+                    </span>
+                  ) : null}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Следующий шаг менеджера
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-foreground/90">
+                  {analysis.nextStep}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="text-sm font-medium text-foreground">
+                {isAnalyzing
+                  ? "AI анализирует обращение..."
+                  : "AI-анализ ещё не выполнен"}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Нажмите «Запустить AI-анализ», чтобы получить структурированный
+                разбор обращения.
+              </p>
+            </>
+          )}
         </div>
-        <p className="text-sm font-medium text-foreground">
-          Ответ ещё не подготовлен
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Черновик ответа появится здесь после подключения AI.
-        </p>
+
+        <div className="rounded-lg border bg-muted/30 p-4">
+          <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+            <MessageSquareText className="h-4 w-4 shrink-0 text-electric" />
+            Подготовленный ответ клиенту
+          </div>
+          {analysis ? (
+            <p className="rounded-md border bg-background p-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground/90">
+              {analysis.draftReply}
+            </p>
+          ) : (
+            <>
+              <p className="text-sm font-medium text-foreground">
+                {isAnalyzing
+                  ? "Готовим черновик ответа..."
+                  : "Ответ ещё не подготовлен"}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Черновик ответа появится здесь после AI-анализа заявки.
+              </p>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -321,6 +415,7 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
   const [syncedInitial, setSyncedInitial] = useState(initialLeads);
   const [isInitialLoading, setIsInitialLoading] = useState(false);
   const [savingIds, setSavingIds] = useState<string[]>([]);
+  const [analyzingIds, setAnalyzingIds] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(
     sortLeads(initialLeads)[0]?.id ?? null
   );
@@ -461,6 +556,70 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
 
   const isSavingSelected = selectedLead
     ? savingIds.includes(selectedLead.id)
+    : false;
+
+  const handleAnalyze = async (lead: Lead, force = false) => {
+    setAnalyzingIds((current) =>
+      current.includes(lead.id) ? current : [...current, lead.id]
+    );
+    const toastId = toast.loading("AI анализирует заявку...");
+
+    try {
+      const response = await fetch("/api/ai/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId: lead.id,
+          clientName: lead.clientName,
+          contact: lead.contact,
+          service: lead.service,
+          deadline: lead.deadline,
+          message: lead.message,
+          force,
+        }),
+      });
+
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as {
+          error?: string;
+          reason?: string;
+        } | null;
+        if (response.status === 503) {
+          throw new Error(
+            data?.reason === "missing_credentials"
+              ? "AI не настроен: не заданы переменные окружения"
+              : "AI-анализ временно недоступен"
+          );
+        }
+        throw new Error(data?.error ?? "Не удалось выполнить AI-анализ");
+      }
+
+      const data = (await response.json()) as { lead: Lead };
+      if (!isMountedRef.current) return;
+      setLeads((current) =>
+        current.map((item) =>
+          item.id === lead.id ? { ...item, ...data.lead } : item
+        )
+      );
+      toast.success("AI-анализ готов", { id: toastId });
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Не удалось выполнить AI-анализ",
+        { id: toastId }
+      );
+    } finally {
+      if (isMountedRef.current) {
+        setAnalyzingIds((current) =>
+          current.filter((analyzedId) => analyzedId !== lead.id)
+        );
+      }
+    }
+  };
+
+  const isAnalyzingSelected = selectedLead
+    ? analyzingIds.includes(selectedLead.id)
     : false;
 
   return (
@@ -740,7 +899,11 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
                   <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                     Обработка AI
                   </p>
-                  <LeadAiBlocks />
+                  <LeadAiBlocks
+                    lead={selectedLead}
+                    isAnalyzing={isAnalyzingSelected}
+                    onAnalyze={handleAnalyze}
+                  />
                 </div>
               </div>
             </div>
