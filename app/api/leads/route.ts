@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseAvailable } from "@/lib/db";
-import { createLead, getAllLeads } from "@/lib/models";
+import { createLead, getAllLeads, updateLead } from "@/lib/models";
 import { mockLeads } from "@/lib/mock-data";
-import { createLeadSchema } from "@/lib/validation";
+import { createLeadSchema, updateLeadSchema } from "@/lib/validation";
 
 export async function GET() {
   const dbAvailable = await isDatabaseAvailable();
@@ -63,6 +63,62 @@ export async function POST(request: NextRequest) {
     console.error("Ошибка создания заявки:", error);
     return NextResponse.json(
       { error: "Ошибка создания заявки" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  const dbAvailable = await isDatabaseAvailable();
+
+  if (!dbAvailable) {
+    return NextResponse.json(
+      { error: "База данных недоступна в статическом режиме" },
+      { status: 503 }
+    );
+  }
+
+  const id = request.nextUrl.searchParams.get("id");
+
+  if (!id) {
+    return NextResponse.json(
+      { error: "Не указан идентификатор заявки" },
+      { status: 400 }
+    );
+  }
+
+  let json: unknown;
+  try {
+    json = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Некорректные данные" }, { status: 400 });
+  }
+
+  const parsed = updateLeadSchema.safeParse(json);
+
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        error: "Некорректные данные",
+        details: parsed.error.flatten(),
+      },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const lead = await updateLead(id, parsed.data);
+    return NextResponse.json(lead);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.name === "ConditionalCheckFailedException"
+    ) {
+      return NextResponse.json({ error: "Заявка не найдена" }, { status: 404 });
+    }
+    console.error("Ошибка обновления заявки:", error);
+    return NextResponse.json(
+      { error: "Ошибка обновления заявки" },
       { status: 500 }
     );
   }

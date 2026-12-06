@@ -77,6 +77,41 @@ export async function createLead(
   return lead;
 }
 
+export async function updateLead(
+  id: string,
+  data: Partial<Pick<Lead, "status" | "priority">>
+): Promise<Lead> {
+  const updateExpr: string[] = [];
+  const exprValues: Record<string, unknown> = {};
+  const exprNames: Record<string, string> = {};
+
+  if (data.status !== undefined) {
+    updateExpr.push("#status = :status");
+    exprValues[":status"] = data.status;
+    exprNames["#status"] = "status";
+  }
+
+  if (data.priority !== undefined) {
+    updateExpr.push("#priority = :priority");
+    exprValues[":priority"] = data.priority;
+    exprNames["#priority"] = "priority";
+  }
+
+  const result = await docClient.send(
+    new UpdateCommand({
+      TableName: TableName.LEADS,
+      Key: { id },
+      UpdateExpression: `set ${updateExpr.join(", ")}`,
+      ExpressionAttributeValues: exprValues,
+      ExpressionAttributeNames: exprNames,
+      ConditionExpression: "attribute_exists(id)",
+      ReturnValues: "ALL_NEW",
+    })
+  );
+
+  return result.Attributes as Lead;
+}
+
 export interface Service {
   id: string;
   name: string;

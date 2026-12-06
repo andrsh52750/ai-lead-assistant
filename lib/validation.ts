@@ -33,6 +33,17 @@ export const createLeadSchema = z.object({
 
 export type CreateLeadInput = z.infer<typeof createLeadSchema>;
 
+export const updateLeadSchema = z
+  .object({
+    status: z.enum(["new", "in_progress", "done"]).optional(),
+    priority: z.enum(["high", "medium", "low"]).optional(),
+  })
+  .refine((data) => data.status !== undefined || data.priority !== undefined, {
+    message: "Укажите статус или приоритет",
+  });
+
+export type UpdateLeadInput = z.infer<typeof updateLeadSchema>;
+
 export const analyzeLeadSchema = z.object({
   leadId: z.string().trim().min(1, "Укажите идентификатор заявки"),
   clientName: z.string().trim().min(1, "Укажите имя клиента").max(200),

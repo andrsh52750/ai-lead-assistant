@@ -3,7 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "sonner";
 import {
   Briefcase,
   CalendarClock,
@@ -28,17 +36,14 @@ const statusStyles: Record<LeadStatus, string> = {
   done: "bg-emerald-50 text-emerald-700 border-emerald-200",
 };
 
-const statusDotStyles: Record<LeadStatus, string> = {
-  new: "bg-blue-500",
-  in_progress: "bg-violet-500",
-  done: "bg-emerald-500",
-};
-
 const priorityStyles: Record<LeadPriority, string> = {
   high: "bg-red-50 text-red-700 border-red-200",
   medium: "bg-amber-50 text-amber-700 border-amber-200",
   low: "bg-slate-50 text-slate-600 border-slate-200",
 };
+
+const statusOptions: LeadStatus[] = ["new", "in_progress", "done"];
+const priorityOptions: LeadPriority[] = ["high", "medium", "low"];
 
 const REFRESH_INTERVAL_MS = 10000;
 
@@ -97,6 +102,77 @@ function LeadAiBlocks() {
   );
 }
 
+interface LeadControlsProps {
+  lead: Lead;
+  isSaving: boolean;
+  onUpdate: (
+    id: string,
+    changes: Partial<Pick<Lead, "status" | "priority">>
+  ) => void;
+}
+
+function LeadControls({ lead, isSaving, onUpdate }: LeadControlsProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-1.5">
+        <span className="text-xs text-muted-foreground">Статус</span>
+        <Select
+          items={statusLabels}
+          value={lead.status}
+          onValueChange={(value) =>
+            onUpdate(lead.id, { status: value as LeadStatus })
+          }
+          disabled={isSaving}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="Статус заявки"
+            className={statusStyles[lead.status]}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {statusOptions.map((status) => (
+              <SelectItem key={status} value={status}>
+                {statusLabels[status]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span className="text-xs text-muted-foreground">Приоритет</span>
+        <Select
+          items={priorityLabels}
+          value={lead.priority}
+          onValueChange={(value) =>
+            onUpdate(lead.id, { priority: value as LeadPriority })
+          }
+          disabled={isSaving}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="Приоритет заявки"
+            className={priorityStyles[lead.priority]}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {priorityOptions.map((priority) => (
+              <SelectItem key={priority} value={priority}>
+                {priorityLabels[priority]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {isSaving && (
+        <span className="text-xs text-muted-foreground">Сохранение...</span>
+      )}
+    </div>
+  );
+}
+
 interface ManagerWorkspaceProps {
   initialLeads: Lead[];
 }
@@ -105,6 +181,7 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
   const [leads, setLeads] = useState<Lead[]>(sortLeads(initialLeads));
   const [syncedInitial, setSyncedInitial] = useState(initialLeads);
   const [isInitialLoading, setIsInitialLoading] = useState(false);
+  const [savingIds, setSavingIds] = useState<string[]>([]);
   const isMountedRef = useRef(true);
 
   if (initialLeads !== syncedInitial) {
@@ -151,6 +228,51 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
     setIsInitialLoading(true);
     await refreshLeads();
     setIsInitialLoading(false);
+  };
+
+  const handleUpdate = async (
+    id: string,
+    changes: Partial<Pick<Lead, "status" | "priority">>
+  ) => {
+    const previous = leads.find((lead) => lead.id === id);
+    if (!previous) return;
+
+    setLeads((current) =>
+      current.map((lead) => (lead.id === id ? { ...lead, ...changes } : lead))
+    );
+    setSavingIds((current) =>
+      current.includes(id) ? current : [...current, id]
+    );
+
+    try {
+      const response = await fetch(`/api/leads?id=${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(changes),
+      });
+
+      if (!response.ok) {
+        throw new Error("update failed");
+      }
+
+      const updated = (await response.json()) as Lead;
+      if (!isMountedRef.current) return;
+      setLeads((current) =>
+        current.map((lead) => (lead.id === id ? { ...lead, ...updated } : lead))
+      );
+      toast.success("Изменения сохранены");
+    } catch {
+      if (isMountedRef.current) {
+        setLeads((current) =>
+          current.map((lead) => (lead.id === id ? previous : lead))
+        );
+        toast.error("Не удалось сохранить изменения");
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setSavingIds((current) => current.filter((savedId) => savedId !== id));
+      }
+    }
   };
 
   return (
@@ -247,24 +369,11 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
                       <span className="break-all">{lead.contact}</span>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      variant="outline"
-                      className={`gap-1.5 ${statusStyles[lead.status]}`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${statusDotStyles[lead.status]}`}
-                        aria-hidden="true"
-                      />
-                      {statusLabels[lead.status]}
-                    </Badge>
-                    <Badge
-                      variant="outline"
-                      className={priorityStyles[lead.priority]}
-                    >
-                      Приоритет: {priorityLabels[lead.priority]}
-                    </Badge>
-                  </div>
+                  <LeadControls
+                    lead={lead}
+                    isSaving={savingIds.includes(lead.id)}
+                    onUpdate={handleUpdate}
+                  />
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
