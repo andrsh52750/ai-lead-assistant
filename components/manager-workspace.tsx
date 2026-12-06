@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -10,15 +11,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import {
   Briefcase,
   CalendarClock,
+  ChevronRight,
+  CircleDot,
   Inbox,
+  LayoutGrid,
   Mail,
   MessageSquareText,
   Phone,
+  RadioTower,
+  RefreshCw,
+  Search,
   Sparkles,
   User,
 } from "lucide-react";
@@ -42,6 +50,18 @@ const priorityStyles: Record<LeadPriority, string> = {
   low: "bg-slate-50 text-slate-600 border-slate-200",
 };
 
+const statusDotStyles: Record<LeadStatus, string> = {
+  new: "bg-blue-500",
+  in_progress: "bg-violet-500",
+  done: "bg-emerald-500",
+};
+
+const priorityDotStyles: Record<LeadPriority, string> = {
+  high: "bg-red-500",
+  medium: "bg-amber-500",
+  low: "bg-slate-400",
+};
+
 const statusOptions: LeadStatus[] = ["new", "in_progress", "done"];
 const priorityOptions: LeadPriority[] = ["high", "medium", "low"];
 
@@ -52,6 +72,16 @@ function formatDate(iso: string) {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
+  });
+}
+
+function formatDateTime(iso: string) {
+  return new Date(iso).toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
   });
 }
 
@@ -75,30 +105,51 @@ function leadsEqual(a: Lead[], b: Lead[]) {
   );
 }
 
-function LeadAiBlocks() {
+function pluralize(count: number, one: string, few: string, many: string) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+  return many;
+}
+
+interface MetricCardProps {
+  label: string;
+  value: number;
+  hint: string;
+  icon: React.ComponentType<{ className?: string }>;
+  accent: string;
+}
+
+function MetricCard({
+  label,
+  value,
+  hint,
+  icon: Icon,
+  accent,
+}: MetricCardProps) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <div className="rounded-md border border-dashed bg-muted/30 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
-          <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" />
-          Результат AI-анализа
-        </div>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Анализ ещё не выполнен. AI-обработка будет подключена на следующем
-          этапе.
-        </p>
+    <Card
+      size="sm"
+      className="gap-2 px-4 py-4 ring-foreground/5 transition-colors hover:ring-foreground/15"
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium text-muted-foreground">
+          {label}
+        </span>
+        <span
+          className={`flex h-7 w-7 items-center justify-center rounded-md ${accent}`}
+        >
+          <Icon className="h-3.5 w-3.5" />
+        </span>
       </div>
-      <div className="rounded-md border border-dashed bg-muted/30 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
-          <MessageSquareText className="h-4 w-4 shrink-0 text-muted-foreground" />
-          Подготовленный ответ клиенту
-        </div>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Ответ ещё не подготовлен. Готовый ответ появится здесь после
-          подключения AI.
-        </p>
+      <div className="flex items-baseline gap-2">
+        <span className="text-2xl font-semibold tabular-nums tracking-tight">
+          {value}
+        </span>
+        <span className="text-xs text-muted-foreground">{hint}</span>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -113,9 +164,11 @@ interface LeadControlsProps {
 
 function LeadControls({ lead, isSaving, onUpdate }: LeadControlsProps) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="flex items-center gap-1.5">
-        <span className="text-xs text-muted-foreground">Статус</span>
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-col gap-1">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Статус
+        </span>
         <Select
           items={statusLabels}
           value={lead.status}
@@ -127,7 +180,7 @@ function LeadControls({ lead, isSaving, onUpdate }: LeadControlsProps) {
           <SelectTrigger
             size="sm"
             aria-label="Статус заявки"
-            className={statusStyles[lead.status]}
+            className={`min-w-32 ${statusStyles[lead.status]}`}
           >
             <SelectValue />
           </SelectTrigger>
@@ -140,8 +193,10 @@ function LeadControls({ lead, isSaving, onUpdate }: LeadControlsProps) {
           </SelectContent>
         </Select>
       </div>
-      <div className="flex items-center gap-1.5">
-        <span className="text-xs text-muted-foreground">Приоритет</span>
+      <div className="flex flex-col gap-1">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Приоритет
+        </span>
         <Select
           items={priorityLabels}
           value={lead.priority}
@@ -153,7 +208,7 @@ function LeadControls({ lead, isSaving, onUpdate }: LeadControlsProps) {
           <SelectTrigger
             size="sm"
             aria-label="Приоритет заявки"
-            className={priorityStyles[lead.priority]}
+            className={`min-w-32 ${priorityStyles[lead.priority]}`}
           >
             <SelectValue />
           </SelectTrigger>
@@ -166,10 +221,94 @@ function LeadControls({ lead, isSaving, onUpdate }: LeadControlsProps) {
           </SelectContent>
         </Select>
       </div>
-      {isSaving && (
-        <span className="text-xs text-muted-foreground">Сохранение...</span>
-      )}
+      <span className="text-xs text-muted-foreground">
+        {isSaving ? "Сохранение..." : "Изменения сохраняются автоматически"}
+      </span>
     </div>
+  );
+}
+
+function LeadAiBlocks() {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="rounded-lg border border-dashed bg-muted/30 p-4">
+        <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+          <Sparkles className="h-4 w-4 shrink-0 text-electric" />
+          Результат AI-анализа
+        </div>
+        <p className="text-sm font-medium text-foreground">
+          AI-анализ ещё не выполнен
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          Структурированный разбор обращения появится здесь после подключения
+          LLM.
+        </p>
+      </div>
+      <div className="rounded-lg border border-dashed bg-muted/30 p-4">
+        <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+          <MessageSquareText className="h-4 w-4 shrink-0 text-electric" />
+          Подготовленный ответ клиенту
+        </div>
+        <p className="text-sm font-medium text-foreground">
+          Ответ ещё не подготовлен
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          Черновик ответа появится здесь после подключения AI.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+interface LeadListItemProps {
+  lead: Lead;
+  isSelected: boolean;
+  onSelect: (id: string) => void;
+}
+
+function LeadListItem({ lead, isSelected, onSelect }: LeadListItemProps) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(lead.id)}
+      aria-current={isSelected}
+      className={`w-full rounded-lg border p-3 text-left transition-colors ${
+        isSelected
+          ? "border-electric/40 bg-electric/5 ring-1 ring-electric/20"
+          : "border-transparent bg-card hover:bg-muted/50"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">{lead.clientName}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+            {lead.service}
+          </p>
+        </div>
+        <ChevronRight
+          className={`h-4 w-4 shrink-0 ${
+            isSelected ? "text-electric" : "text-muted-foreground/50"
+          }`}
+        />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium">
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${statusDotStyles[lead.status]}`}
+          />
+          {statusLabels[lead.status]}
+        </span>
+        <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium">
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${priorityDotStyles[lead.priority]}`}
+          />
+          {priorityLabels[lead.priority]}
+        </span>
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          {formatDate(lead.createdAt)}
+        </span>
+      </div>
+    </button>
   );
 }
 
@@ -182,6 +321,14 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
   const [syncedInitial, setSyncedInitial] = useState(initialLeads);
   const [isInitialLoading, setIsInitialLoading] = useState(false);
   const [savingIds, setSavingIds] = useState<string[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    sortLeads(initialLeads)[0]?.id ?? null
+  );
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<LeadStatus | "all">("all");
+  const [priorityFilter, setPriorityFilter] = useState<LeadPriority | "all">(
+    "all"
+  );
   const isMountedRef = useRef(true);
 
   if (initialLeads !== syncedInitial) {
@@ -223,6 +370,43 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
       document.removeEventListener("visibilitychange", handleFocus);
     };
   }, [refreshLeads]);
+
+  const metrics = useMemo(
+    () => ({
+      total: leads.length,
+      newCount: leads.filter((lead) => lead.status === "new").length,
+      inProgressCount: leads.filter((lead) => lead.status === "in_progress")
+        .length,
+      doneCount: leads.filter((lead) => lead.status === "done").length,
+      highPriorityCount: leads.filter((lead) => lead.priority === "high")
+        .length,
+    }),
+    [leads]
+  );
+
+  const filteredLeads = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+    return leads.filter((lead) => {
+      if (statusFilter !== "all" && lead.status !== statusFilter) return false;
+      if (priorityFilter !== "all" && lead.priority !== priorityFilter)
+        return false;
+      if (!normalizedQuery) return true;
+      return (
+        lead.clientName.toLowerCase().includes(normalizedQuery) ||
+        lead.contact.toLowerCase().includes(normalizedQuery) ||
+        lead.service.toLowerCase().includes(normalizedQuery) ||
+        lead.message.toLowerCase().includes(normalizedQuery)
+      );
+    });
+  }, [leads, query, statusFilter, priorityFilter]);
+
+  const selectedLead =
+    leads.find((lead) => lead.id === selectedId) ?? filteredLeads[0] ?? null;
+
+  useEffect(() => {
+    if (selectedId && leads.some((lead) => lead.id === selectedId)) return;
+    setSelectedId(filteredLeads[0]?.id ?? leads[0]?.id ?? null);
+  }, [leads, filteredLeads, selectedId]);
 
   const handleManualRefresh = async () => {
     setIsInitialLoading(true);
@@ -275,130 +459,307 @@ export function ManagerWorkspace({ initialLeads }: ManagerWorkspaceProps) {
     }
   };
 
+  const isSavingSelected = selectedLead
+    ? savingIds.includes(selectedLead.id)
+    : false;
+
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Inbox className="h-5 w-5 text-muted-foreground" />
-          <h2 className="text-xl font-semibold tracking-tight">
-            Рабочая область менеджера
-          </h2>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="hidden text-xs text-muted-foreground sm:inline">
-            Обновляется автоматически
-          </span>
-          <Badge variant="outline" className="text-sm">
-            {leads.length}{" "}
-            {leads.length === 1
-              ? "заявка"
-              : leads.length < 5
-                ? "заявки"
-                : "заявок"}
-          </Badge>
-          <button
-            type="button"
-            onClick={handleManualRefresh}
-            disabled={isInitialLoading}
-            aria-label="Обновить список заявок"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-input text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50"
+    <div className="flex flex-col gap-4">
+      <div className="overflow-hidden rounded-2xl bg-graphite text-graphite-foreground">
+        <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-electric text-electric-foreground">
+              <RadioTower className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold tracking-tight">
+                AI Lead Assistant
+              </p>
+              <p className="text-xs text-white/60">Рабочая область менеджера</p>
+            </div>
+          </div>
+          <nav
+            aria-label="Навигация"
+            className="flex items-center gap-1 text-sm"
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={`h-4 w-4 ${isInitialLoading ? "animate-spin" : ""}`}
-              aria-hidden="true"
+            <span className="rounded-md bg-white/10 px-3 py-1.5 font-medium text-white">
+              Заявки
+            </span>
+            <Link
+              href="/"
+              className="rounded-md px-3 py-1.5 font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white"
             >
-              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-              <path d="M21 3v6h-6" />
-            </svg>
-          </button>
+              Клиентский сайт
+            </Link>
+          </nav>
         </div>
       </div>
 
-      {isInitialLoading && leads.length === 0 ? (
-        <div className="space-y-3">
-          {[0, 1].map((index) => (
-            <Card key={index}>
-              <CardHeader className="pb-3">
-                <Skeleton className="h-5 w-40" />
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-2/3" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      ) : leads.length === 0 ? (
-        <Card className="border-dashed">
-          <CardContent className="space-y-3 py-16 text-center">
-            <div className="flex justify-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted">
-                <Inbox className="h-8 w-8 text-muted-foreground" />
-              </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <MetricCard
+          label="Всего заявок"
+          value={metrics.total}
+          hint={pluralize(metrics.total, "заявка", "заявки", "заявок")}
+          icon={LayoutGrid}
+          accent="bg-graphite/10 text-graphite"
+        />
+        <MetricCard
+          label="Новые"
+          value={metrics.newCount}
+          hint="ожидают"
+          icon={Inbox}
+          accent="bg-blue-100 text-blue-700"
+        />
+        <MetricCard
+          label="В работе"
+          value={metrics.inProgressCount}
+          hint="в процессе"
+          icon={CircleDot}
+          accent="bg-violet-100 text-violet-700"
+        />
+        <MetricCard
+          label="Обработаны"
+          value={metrics.doneCount}
+          hint="закрыты"
+          icon={MessageSquareText}
+          accent="bg-emerald-100 text-emerald-700"
+        />
+        <MetricCard
+          label="Высокий приоритет"
+          value={metrics.highPriorityCount}
+          hint="требуют внимания"
+          icon={Sparkles}
+          accent="bg-red-100 text-red-700"
+        />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start">
+        <Card className="gap-3 p-3">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Поиск по имени, контакту, услуге"
+                aria-label="Поиск заявок"
+                className="pl-8"
+              />
             </div>
-            <p className="font-medium text-muted-foreground">Заявок пока нет</p>
-            <p className="text-sm text-muted-foreground">
-              Новые заявки появятся здесь автоматически.
-            </p>
-          </CardContent>
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={isInitialLoading}
+              aria-label="Обновить список заявок"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-input text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isInitialLoading ? "animate-spin" : ""}`}
+              />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Select
+              items={{ all: "Все статусы", ...statusLabels }}
+              value={statusFilter}
+              onValueChange={(value) =>
+                setStatusFilter(value as LeadStatus | "all")
+              }
+            >
+              <SelectTrigger aria-label="Фильтр по статусу" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Все статусы</SelectItem>
+                {statusOptions.map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {statusLabels[status]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              items={{ all: "Все приоритеты", ...priorityLabels }}
+              value={priorityFilter}
+              onValueChange={(value) =>
+                setPriorityFilter(value as LeadPriority | "all")
+              }
+            >
+              <SelectTrigger
+                aria-label="Фильтр по приоритету"
+                className="w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Все приоритеты</SelectItem>
+                {priorityOptions.map((priority) => (
+                  <SelectItem key={priority} value={priority}>
+                    {priorityLabels[priority]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <Separator />
+
+          <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+            <span>
+              {filteredLeads.length}{" "}
+              {pluralize(filteredLeads.length, "заявка", "заявки", "заявок")}
+            </span>
+            <span>Обновляется автоматически</span>
+          </div>
+
+          {isInitialLoading && leads.length === 0 ? (
+            <div className="space-y-2">
+              {[0, 1, 2].map((index) => (
+                <div key={index} className="space-y-2 rounded-lg border p-3">
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="h-3 w-24" />
+                </div>
+              ))}
+            </div>
+          ) : leads.length === 0 ? (
+            <div className="space-y-3 py-12 text-center">
+              <div className="flex justify-center">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+                  <Inbox className="h-7 w-7 text-muted-foreground" />
+                </div>
+              </div>
+              <p className="font-medium text-muted-foreground">
+                Заявок пока нет
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Новые заявки появятся здесь автоматически.
+              </p>
+            </div>
+          ) : filteredLeads.length === 0 ? (
+            <div className="space-y-2 py-10 text-center">
+              <Search className="mx-auto h-6 w-6 text-muted-foreground" />
+              <p className="text-sm font-medium text-muted-foreground">
+                Ничего не найдено
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Измените поиск или сбросьте фильтры.
+              </p>
+            </div>
+          ) : (
+            <div className="flex max-h-[560px] flex-col gap-1 overflow-y-auto lg:max-h-[calc(100vh-22rem)]">
+              {filteredLeads.map((lead) => (
+                <LeadListItem
+                  key={lead.id}
+                  lead={lead}
+                  isSelected={selectedLead?.id === lead.id}
+                  onSelect={setSelectedId}
+                />
+              ))}
+            </div>
+          )}
         </Card>
-      ) : (
-        <div className="space-y-3">
-          {leads.map((lead) => (
-            <Card key={lead.id} className="card-hover">
-              <CardHeader className="pb-3">
+
+        <Card className="gap-0 p-0">
+          {selectedLead ? (
+            <div className="flex flex-col">
+              <div className="border-b px-4 py-4 sm:px-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
-                    <CardTitle className="flex items-center gap-2 text-base">
+                    <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
                       <User className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      <span className="truncate">{lead.clientName}</span>
-                    </CardTitle>
+                      <span className="break-words">
+                        {selectedLead.clientName}
+                      </span>
+                    </h2>
                     <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                      {isEmail(lead.contact) ? (
+                      {isEmail(selectedLead.contact) ? (
                         <Mail className="h-3.5 w-3.5 shrink-0" />
                       ) : (
                         <Phone className="h-3.5 w-3.5 shrink-0" />
                       )}
-                      <span className="break-all">{lead.contact}</span>
+                      <span className="break-all">{selectedLead.contact}</span>
                     </div>
                   </div>
+                  <div className="flex flex-col items-start gap-1 text-xs text-muted-foreground sm:items-end">
+                    <span>
+                      Получена {formatDateTime(selectedLead.createdAt)}
+                    </span>
+                    <span className="font-mono text-[11px]">
+                      ID: {selectedLead.id}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-5 px-4 py-5 sm:px-5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border bg-muted/30 p-3">
+                    <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      <Briefcase className="h-3.5 w-3.5" />
+                      Интересующая услуга
+                    </p>
+                    <p className="mt-1.5 text-sm font-medium">
+                      {selectedLead.service}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border bg-muted/30 p-3">
+                    <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      <CalendarClock className="h-3.5 w-3.5" />
+                      Желаемые сроки
+                    </p>
+                    <p className="mt-1.5 text-sm font-medium">
+                      {selectedLead.deadline?.trim()
+                        ? selectedLead.deadline
+                        : "Не указаны"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Текст обращения
+                  </p>
+                  <p className="rounded-lg border bg-background p-4 text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground/90">
+                    {selectedLead.message}
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Статус и приоритет
+                  </p>
                   <LeadControls
-                    lead={lead}
-                    isSaving={savingIds.includes(lead.id)}
+                    lead={selectedLead}
+                    isSaving={isSavingSelected}
                     onUpdate={handleUpdate}
                   />
                 </div>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-start gap-1.5 text-sm">
-                  <Briefcase className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="font-medium">{lead.service}</span>
+
+                <div className="space-y-2">
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Обработка AI
+                  </p>
+                  <LeadAiBlocks />
                 </div>
-                <p className="text-sm leading-relaxed break-words text-foreground/90">
-                  {lead.message}
-                </p>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  <span>Получена {formatDate(lead.createdAt)}</span>
-                  {lead.deadline && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-                      Желаемые сроки: {lead.deadline}
-                    </span>
-                  )}
-                </div>
-                <LeadAiBlocks />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-    </section>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center gap-3 px-6 py-20 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted">
+                <Inbox className="h-8 w-8 text-muted-foreground" />
+              </div>
+              <p className="font-medium text-muted-foreground">
+                Заявка не выбрана
+              </p>
+              <p className="max-w-sm text-sm text-muted-foreground">
+                Выберите заявку из списка слева, чтобы увидеть подробную
+                информацию, статус, приоритет и результаты обработки.
+              </p>
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
   );
 }

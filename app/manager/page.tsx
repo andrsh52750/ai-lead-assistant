@@ -27,7 +27,7 @@ export default async function ManagerPage() {
   const leads = await getInitialLeads();
 
   return (
-    <div className="container mx-auto px-4 py-10 sm:py-14">
+    <div className="container mx-auto px-4 py-6 sm:py-8">
       <ManagerWorkspace initialLeads={leads} />
     </div>
   );
