@@ -1,12 +1,16 @@
-// Серверный модуль для будущей работы с Google Sheets.
-// Содержит только структуру: конфигурацию из переменных окружения,
-// типы строк и таблиц. Реальных подключений к Google Sheets нет,
-// успешные ответы не имитируются.
+// Серверный модуль для работы с Google Sheets.
+// Реализовано реальное подключение через сервисный аккаунт Google
+// (JWT RS256 -> OAuth2 access token -> Google Sheets API v4).
+// Секретные значения читаются только на сервере из переменных окружения
+// и не попадают в клиентский код.
+
+import crypto from "node:crypto";
 
 export interface GoogleSheetsConfig {
   spreadsheetId?: string;
   clientEmail?: string;
   privateKey?: string;
+  sheetName: string;
 }
 
 export interface SheetRow {
@@ -15,6 +19,12 @@ export interface SheetRow {
 
 export interface SheetAppendResult {
   updatedRows: number;
+  rowNumber: number;
+}
+
+export interface GoogleSheetsAccessToken {
+  token: string;
+  expiresAt: number;
 }
 
 // Секретные значения читаются только на сервере из переменных окружения.
@@ -23,6 +33,7 @@ export function getGoogleSheetsConfig(): GoogleSheetsConfig {
     spreadsheetId: process.env.GOOGLE_SHEETS_SPREADSHEET_ID,
     clientEmail: process.env.GOOGLE_SHEETS_CLIENT_EMAIL,
     privateKey: process.env.GOOGLE_SHEETS_PRIVATE_KEY,
+    sheetName: process.env.GOOGLE_SHEETS_SHEET_NAME ?? "Leads",
   };
 }
 
@@ -41,29 +52,246 @@ export class GoogleSheetsNotConfiguredError extends Error {
   }
 }
 
-export class GoogleSheetsNotImplementedError extends Error {
-  constructor() {
-    super("Работа с Google Sheets ещё не реализована.");
-    this.name = "GoogleSheetsNotImplementedError";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const SHEETS_API_BASE = "https://sheets.googleapis.com/v4/spreadsheets";
+const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
+
+let cachedToken: GoogleSheetsAccessToken | null = null;
+
+function normalizePrivateKey(key: string): string {
+  return key.includes("\\n") ? key.replace(/\\n/g, "\n") : key;
+}
+
+function base64Url(input: Buffer | string): string {
+  const buffer = Buffer.isBuffer(input) ? input : Buffer.from(input, "utf8");
+  return buffer
+    .toString("base64")
+    .replace(/=/g, "")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_");
+}
+
+function createSignedJwt(config: GoogleSheetsConfig): string {
+  if (!config.clientEmail || !config.privateKey) {
+    throw new GoogleSheetsNotConfiguredError();
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const header = { alg: "RS256", typ: "JWT" };
+  const payload = {
+    iss: config.clientEmail,
+    scope: SHEETS_SCOPE,
+    aud: TOKEN_URL,
+    iat: now,
+    exp: now + 3600,
+  };
+
+  const encodedHeader = base64Url(JSON.stringify(header));
+  const encodedPayload = base64Url(JSON.stringify(payload));
+  const signingInput = `${encodedHeader}.${encodedPayload}`;
+
+  const signature = crypto.sign("RSA-SHA256", Buffer.from(signingInput), {
+    key: normalizePrivateKey(config.privateKey),
+  });
+
+  return `${signingInput}.${base64Url(signature)}`;
+}
+
+async function getAccessToken(): Promise<string> {
+  const config = getGoogleSheetsConfig();
+
+  if (!isGoogleSheetsConfigured()) {
+    throw new GoogleSheetsNotConfiguredError();
+  }
+
+  if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) {
+    return cachedToken.token;
+  }
+
+  const assertion = createSignedJwt(config);
+  const body = new URLSearchParams({
+    grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    assertion,
+  });
+
+  const response = await fetch(TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(
+      `Google OAuth вернул ошибку ${response.status}: ${text.slice(0, 500)}`
+    );
+  }
+
+  const data = (await response.json()) as {
+    access_token?: string;
+    expires_in?: number;
+  };
+
+  if (!data.access_token) {
+    throw new Error("Google OAuth не вернул access token");
+  }
+
+  cachedToken = {
+    token: data.access_token,
+    expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
+  };
+
+  return cachedToken.token;
+}
+
+function columnLetter(index: number): string {
+  let n = index;
+  let letters = "";
+  while (n >= 0) {
+    letters = String.fromCharCode((n % 26) + 65) + letters;
+    n = Math.floor(n / 26) - 1;
+  }
+  return letters;
+}
+
+function valuesToRow(row: (string | number | null)[]): string[] {
+  return row.map((value) => (value === null ? "" : String(value)));
+}
+
+interface SheetAppendResponse {
+  updates?: {
+    updatedRange?: string;
+    updatedRows?: number;
+  };
+}
+
+function parseRowNumber(updatedRange: string | undefined): number {
+  if (!updatedRange) return 0;
+  const match = updatedRange.match(/![A-Z]+(\d+)/);
+  return match ? Number(match[1]) : 0;
+}
+
+// Гарантирует наличие строки заголовков в таблице (пишет один раз).
+export async function ensureHeaderRow(header: string[]): Promise<void> {
+  const config = getGoogleSheetsConfig();
+  const token = await getAccessToken();
+  const range = `${config.sheetName}!A1:${columnLetter(header.length - 1)}1`;
+
+  const getResponse = await fetch(
+    `${SHEETS_API_BASE}/${config.spreadsheetId}/values/${encodeURIComponent(
+      range
+    )}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+
+  if (getResponse.ok) {
+    const data = (await getResponse.json()) as { values?: string[][] };
+    const firstRow = data.values?.[0] ?? [];
+    if (firstRow.some((cell) => cell && cell.trim().length > 0)) {
+      return;
+    }
+  }
+
+  const updateResponse = await fetch(
+    `${SHEETS_API_BASE}/${config.spreadsheetId}/values/${encodeURIComponent(
+      range
+    )}?valueInputOption=RAW`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ values: [header] }),
+    }
+  );
+
+  if (!updateResponse.ok) {
+    const text = await updateResponse.text();
+    throw new Error(
+      `Google Sheets вернул ошибку ${updateResponse.status}: ${text.slice(0, 500)}`
+    );
   }
 }
 
-// Точка входа для будущей интеграции с Google Sheets.
+// Добавляет новую строку с данными в конец таблицы.
 export async function appendRow(
-  _sheetName: string,
-  _row: SheetRow
+  row: (string | number | null)[]
 ): Promise<SheetAppendResult> {
+  const config = getGoogleSheetsConfig();
+
   if (!isGoogleSheetsConfigured()) {
     throw new GoogleSheetsNotConfiguredError();
   }
 
-  throw new GoogleSheetsNotImplementedError();
+  const token = await getAccessToken();
+  const range = `${config.sheetName}!A:${columnLetter(Math.max(row.length - 1, 0))}`;
+
+  const response = await fetch(
+    `${SHEETS_API_BASE}/${config.spreadsheetId}/values/${encodeURIComponent(
+      range
+    )}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ values: [valuesToRow(row)] }),
+    }
+  );
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(
+      `Google Sheets вернул ошибку ${response.status}: ${text.slice(0, 500)}`
+    );
+  }
+
+  const data = (await response.json()) as SheetAppendResponse;
+  return {
+    updatedRows: data.updates?.updatedRows ?? 1,
+    rowNumber: parseRowNumber(data.updates?.updatedRange),
+  };
 }
 
-export async function readRows(_sheetName: string): Promise<SheetRow[]> {
+// Обновляет существующую строку (например, после AI-анализа).
+export async function updateRow(
+  rowNumber: number,
+  row: (string | number | null)[]
+): Promise<void> {
+  const config = getGoogleSheetsConfig();
+
   if (!isGoogleSheetsConfigured()) {
     throw new GoogleSheetsNotConfiguredError();
   }
 
-  throw new GoogleSheetsNotImplementedError();
+  if (rowNumber <= 0) {
+    throw new Error("Некорректный номер строки для обновления");
+  }
+
+  const token = await getAccessToken();
+  const lastColumn = columnLetter(Math.max(row.length - 1, 0));
+  const range = `${config.sheetName}!A${rowNumber}:${lastColumn}${rowNumber}`;
+
+  const response = await fetch(
+    `${SHEETS_API_BASE}/${config.spreadsheetId}/values/${encodeURIComponent(
+      range
+    )}?valueInputOption=RAW`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ values: [valuesToRow(row)] }),
+    }
+  );
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(
+      `Google Sheets вернул ошибку ${response.status}: ${text.slice(0, 500)}`
+    );
+  }
 }

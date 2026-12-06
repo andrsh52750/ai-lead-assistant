@@ -22,6 +22,28 @@ export interface LeadAiAnalysis {
   analyzedAt: string;
 }
 
+export type IntegrationStatus = "sent" | "failed";
+
+export interface LeadSheetsIntegration {
+  status: IntegrationStatus;
+  rowNumber?: number;
+  syncedAt?: string;
+  analysisSyncedAt?: string;
+  error?: string;
+}
+
+export interface LeadSlackIntegration {
+  status: IntegrationStatus;
+  messageTs?: string;
+  syncedAt?: string;
+  error?: string;
+}
+
+export interface LeadIntegrations {
+  sheets?: LeadSheetsIntegration;
+  slack?: LeadSlackIntegration;
+}
+
 export interface Lead {
   id: string;
   clientName: string;
@@ -33,6 +55,7 @@ export interface Lead {
   priority: LeadPriority;
   createdAt: string;
   aiAnalysis?: LeadAiAnalysis;
+  integrations?: LeadIntegrations;
 }
 
 export const statusLabels: Record<LeadStatus, string> = {
@@ -150,6 +173,25 @@ export async function saveLeadAnalysis(
         ":aiAnalysis": analysis,
         ":priority": analysis.priority,
       },
+      ConditionExpression: "attribute_exists(id)",
+      ReturnValues: "ALL_NEW",
+    })
+  );
+
+  return result.Attributes as Lead;
+}
+
+export async function saveLeadIntegrations(
+  id: string,
+  integrations: LeadIntegrations
+): Promise<Lead> {
+  const result = await docClient.send(
+    new UpdateCommand({
+      TableName: TableName.LEADS,
+      Key: { id },
+      UpdateExpression: "set #integrations = :integrations",
+      ExpressionAttributeNames: { "#integrations": "integrations" },
+      ExpressionAttributeValues: { ":integrations": integrations },
       ConditionExpression: "attribute_exists(id)",
       ReturnValues: "ALL_NEW",
     })

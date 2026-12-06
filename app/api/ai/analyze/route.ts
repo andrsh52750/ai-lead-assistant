@@ -8,6 +8,7 @@ import { isDatabaseAvailable } from "@/lib/db";
 import {
   getLeadById,
   saveLeadAnalysis,
+  saveLeadIntegrations,
   type LeadAiAnalysis,
 } from "@/lib/models";
 import {
@@ -15,6 +16,7 @@ import {
   analyzeLeadSchema,
   type AiAnalysisOutput,
 } from "@/lib/validation";
+import { syncLeadAnalysis } from "@/lib/server/integrations";
 
 export async function GET() {
   return NextResponse.json({
@@ -143,6 +145,26 @@ export async function POST(request: NextRequest) {
     };
 
     const updatedLead = await saveLeadAnalysis(leadId, analysis);
+
+    // Обновляем строку в Google Sheets данными анализа (без дублей).
+    try {
+      const integrations = await syncLeadAnalysis(updatedLead);
+      if (integrations) {
+        const leadWithIntegrations = await saveLeadIntegrations(
+          leadId,
+          integrations
+        );
+        return NextResponse.json({
+          analysis,
+          lead: leadWithIntegrations,
+        });
+      }
+    } catch (integrationError) {
+      console.error(
+        "Ошибка синхронизации анализа с интеграциями:",
+        integrationError
+      );
+    }
 
     return NextResponse.json({ analysis, lead: updatedLead });
   } catch (error) {

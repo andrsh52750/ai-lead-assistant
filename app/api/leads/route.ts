@@ -1,8 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseAvailable } from "@/lib/db";
-import { createLead, getAllLeads, updateLead } from "@/lib/models";
+import {
+  createLead,
+  getAllLeads,
+  saveLeadIntegrations,
+  updateLead,
+} from "@/lib/models";
 import { mockLeads } from "@/lib/mock-data";
 import { createLeadSchema, updateLeadSchema } from "@/lib/validation";
+import {
+  getManagerPanelUrl,
+  syncLeadOnCreate,
+} from "@/lib/server/integrations";
 
 export async function GET() {
   const dbAvailable = await isDatabaseAvailable();
@@ -57,6 +66,17 @@ export async function POST(request: NextRequest) {
       id: crypto.randomUUID(),
       ...parsed.data,
     });
+
+    // Внешние интеграции не должны блокировать сохранение заявки.
+    try {
+      const integrations = await syncLeadOnCreate(lead, getManagerPanelUrl());
+      if (integrations) {
+        const updated = await saveLeadIntegrations(lead.id, integrations);
+        return NextResponse.json(updated, { status: 201 });
+      }
+    } catch (integrationError) {
+      console.error("Ошибка внешних интеграций заявки:", integrationError);
+    }
 
     return NextResponse.json(lead, { status: 201 });
   } catch (error) {
