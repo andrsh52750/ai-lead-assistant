@@ -1,29 +1,41 @@
-import Link from "next/link";
-import { Sparkles, ArrowRight } from "lucide-react";
+import { Bot, Plus } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { NewLeadForm } from "@/components/new-lead-form";
+import { ManagerWorkspace } from "@/components/manager-workspace";
+import { mockLeads } from "@/lib/data";
 
 export default function HomePage() {
   return (
-    <div className="min-h-[calc(100vh-9rem)] flex items-center justify-center px-4 py-16">
-      <div className="max-w-xl w-full text-center space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
-        <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
-          <Sparkles className="h-7 w-7 text-primary" />
+    <div className="container mx-auto px-4 py-8 sm:py-12">
+      <header className="mb-8 space-y-3 sm:mb-12">
+        <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10">
+            <Bot className="h-4 w-4 text-primary" />
+          </div>
+          AI Lead Assistant
         </div>
-        <div className="space-y-3">
-          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-            Здесь будет ваш сервис
-          </h1>
-          <p className="text-lg text-muted-foreground">
-            Опишите, что нужно построить, — и через несколько минут вы увидите
-            рабочий прототип на этом месте.
-          </p>
-        </div>
-        <Link
-          href="/demo"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        >
-          Посмотреть демо
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+          AI Lead Assistant
+        </h1>
+        <p className="max-w-2xl text-base text-muted-foreground sm:text-lg">
+          Интеллектуальный помощник по обработке клиентских заявок.
+        </p>
+      </header>
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)] lg:items-start">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <Plus className="h-5 w-5 text-primary" />
+              Новая заявка
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <NewLeadForm />
+          </CardContent>
+        </Card>
+
+        <ManagerWorkspace leads={mockLeads} />
       </div>
     </div>
   );
