@@ -9,7 +9,7 @@ import { Toaster } from "@/components/ui/sonner";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 
-const appName = "Нова Услуги";
+const appName = "AI Lead Assistant";
 
 export const metadata: Metadata = {
   title: appName,

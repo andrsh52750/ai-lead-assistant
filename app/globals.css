@@ -28,6 +28,14 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-electric: var(--electric);
+  --color-electric-foreground: var(--electric-foreground);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+  --color-graphite: var(--graphite);
+  --color-graphite-foreground: var(--graphite-foreground);
+  --color-navy: var(--navy);
+  --color-navy-foreground: var(--navy-foreground);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -68,6 +76,14 @@
     --chart-3: oklch(0.5 0.12 150);
     --chart-4: oklch(0.65 0.1 30);
     --chart-5: oklch(0.45 0.15 320);
+    --electric: oklch(0.58 0.21 262);
+    --electric-foreground: oklch(0.99 0.01 262);
+    --signal: oklch(0.85 0.2 128);
+    --signal-foreground: oklch(0.24 0.06 128);
+    --graphite: oklch(0.24 0.02 264);
+    --graphite-foreground: oklch(0.97 0.005 264);
+    --navy: oklch(0.27 0.07 264);
+    --navy-foreground: oklch(0.97 0.005 264);
     --radius: 0.75rem;
     --sidebar: oklch(0.97 0.01 270);
     --sidebar-foreground: oklch(0.2 0.02 270);
@@ -121,30 +137,64 @@
 
 @layer utilities {
   .gradient-hero {
-    background: linear-gradient(135deg, oklch(0.55 0.18 264) 0%, oklch(0.45 0.2 290) 50%, oklch(0.5 0.15 320) 100%);
+    background: linear-gradient(
+      135deg,
+      oklch(0.55 0.18 264) 0%,
+      oklch(0.45 0.2 290) 50%,
+      oklch(0.5 0.15 320) 100%
+    );
   }
   .gradient-hero-light {
-    background: linear-gradient(135deg, oklch(0.97 0.03 264) 0%, oklch(0.94 0.04 280) 30%, oklch(0.92 0.05 300) 60%, oklch(0.95 0.03 270) 100%);
+    background: linear-gradient(
+      135deg,
+      oklch(0.97 0.03 264) 0%,
+      oklch(0.94 0.04 280) 30%,
+      oklch(0.92 0.05 300) 60%,
+      oklch(0.95 0.03 270) 100%
+    );
   }
   .gradient-hero-vibrant {
-    background: linear-gradient(135deg, #e0e7ff 0%, #ddd6fe 30%, #fce7f3 60%, #fae8ff 100%);
+    background: linear-gradient(
+      135deg,
+      #e0e7ff 0%,
+      #ddd6fe 30%,
+      #fce7f3 60%,
+      #fae8ff 100%
+    );
   }
   .gradient-card {
-    background: linear-gradient(145deg, rgba(255,255,255,0.9) 0%, rgba(248,250,252,0.9) 100%);
+    background: linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.9) 0%,
+      rgba(248, 250, 252, 0.9) 100%
+    );
   }
   .pattern-grid {
     background-image: radial-gradient(circle, #cbd5e1 1px, transparent 1px);
     background-size: 24px 24px;
   }
+  .pattern-grid-dark {
+    background-image:
+      linear-gradient(to right, oklch(1 0 0 / 6%) 1px, transparent 1px),
+      linear-gradient(to bottom, oklch(1 0 0 / 6%) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
   .pulse-dot {
     animation: pulse-dot 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }
   @keyframes pulse-dot {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.5; }
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.5;
+    }
   }
   .card-hover {
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    transition:
+      transform 0.2s ease,
+      box-shadow 0.2s ease;
   }
   .card-hover:hover {
     transform: translateY(-2px);
