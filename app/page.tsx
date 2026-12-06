@@ -52,7 +52,7 @@ export default async function HomePage() {
           </CardContent>
         </Card>
 
-        <ManagerWorkspace leads={leads} />
+        <ManagerWorkspace initialLeads={leads} />
       </div>
     </div>
   );
