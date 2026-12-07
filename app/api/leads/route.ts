@@ -8,10 +8,7 @@ import {
 } from "@/lib/models";
 import { mockLeads } from "@/lib/mock-data";
 import { createLeadSchema, updateLeadSchema } from "@/lib/validation";
-import {
-  getManagerPanelUrl,
-  syncLeadOnCreate,
-} from "@/lib/server/integrations";
+import { syncLeadOnCreate } from "@/lib/server/integrations";
 
 export async function GET() {
   const dbAvailable = await isDatabaseAvailable();
@@ -69,7 +66,7 @@ export async function POST(request: NextRequest) {
 
     // Внешние интеграции не должны блокировать сохранение заявки.
     try {
-      const integrations = await syncLeadOnCreate(lead, getManagerPanelUrl());
+      const integrations = await syncLeadOnCreate(lead);
       if (integrations) {
         const updated = await saveLeadIntegrations(lead.id, integrations);
         return NextResponse.json(updated, { status: 201 });

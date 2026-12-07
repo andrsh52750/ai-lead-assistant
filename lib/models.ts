@@ -32,16 +32,8 @@ export interface LeadSheetsIntegration {
   error?: string;
 }
 
-export interface LeadSlackIntegration {
-  status: IntegrationStatus;
-  messageTs?: string;
-  syncedAt?: string;
-  error?: string;
-}
-
 export interface LeadIntegrations {
   sheets?: LeadSheetsIntegration;
-  slack?: LeadSlackIntegration;
 }
 
 export interface Lead {

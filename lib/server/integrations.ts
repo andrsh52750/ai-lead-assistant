@@ -1,4 +1,4 @@
-// Оркестрация внешних интеграций (Google Sheets и Slack).
+// Оркестрация внешней интеграции Google Sheets.
 // Отправка выполняется только на сервере, ошибки интеграций не прерывают
 // сохранение заявки. Повторная обработка одной заявки не создаёт дубликатов:
 // факт успешной отправки фиксируется в самой заявке.
@@ -9,7 +9,6 @@ import {
   isGoogleSheetsConfigured,
   updateRow,
 } from "./google-sheets";
-import { isSlackConfigured, sendMessage } from "./slack";
 import type { Lead, LeadAiAnalysis, LeadIntegrations } from "@/lib/models";
 import { priorityLabels } from "@/lib/models";
 
@@ -35,11 +34,6 @@ function formatDateTime(iso: string): string {
   });
 }
 
-function truncate(text: string, max: number): string {
-  const clean = text.trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
-
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
@@ -61,11 +55,6 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 const INTEGRATION_TIMEOUT_MS = 10_000;
 
-export function getManagerPanelUrl(): string {
-  const base = (process.env.APP_BASE_URL ?? "").replace(/\/$/, "");
-  return base ? `${base}/manager` : "/manager";
-}
-
 function buildSheetRow(lead: Lead, analysis?: LeadAiAnalysis): string[] {
   return [
     formatDateTime(lead.createdAt),
@@ -77,43 +66,6 @@ function buildSheetRow(lead: Lead, analysis?: LeadAiAnalysis): string[] {
     priorityLabels[analysis?.priority ?? lead.priority],
     analysis?.nextStep ?? "",
     analysis?.draftReply ?? "",
-  ];
-}
-
-function buildSlackBlocks(lead: Lead, managerUrl: string): unknown[] {
-  const summary = truncate(lead.message, 280);
-  return [
-    {
-      type: "header",
-      text: { type: "plain_text", text: "Новая заявка", emoji: false },
-    },
-    {
-      type: "section",
-      fields: [
-        { type: "mrkdwn", text: `*Клиент:*\n${lead.clientName}` },
-        {
-          type: "mrkdwn",
-          text: `*Приоритет:*\n${priorityLabels[lead.priority]}`,
-        },
-      ],
-    },
-    {
-      type: "section",
-      text: { type: "mrkdwn", text: `*Кратко:*\n${summary}` },
-    },
-    {
-      type: "actions",
-      elements: [
-        {
-          type: "button",
-          text: { type: "plain_text", text: "Открыть панель менеджера" },
-          url: managerUrl.startsWith("http")
-            ? managerUrl
-            : `https://${managerUrl.replace(/^\//, "")}`,
-          style: "primary",
-        },
-      ],
-    },
   ];
 }
 
@@ -141,53 +93,19 @@ async function syncSheetsOnCreate(
   }
 }
 
-async function syncSlackOnCreate(
-  lead: Lead,
-  managerUrl: string
-): Promise<LeadIntegrations["slack"]> {
-  try {
-    const result = await withTimeout(
-      sendMessage({
-        text: `Новая заявка: ${lead.clientName} — ${truncate(lead.message, 120)}`,
-        blocks: buildSlackBlocks(lead, managerUrl),
-      }),
-      INTEGRATION_TIMEOUT_MS
-    );
-    return {
-      status: "sent",
-      messageTs: result.ts,
-      syncedAt: new Date().toISOString(),
-    };
-  } catch (error) {
-    console.error("Не удалось отправить уведомление в Slack:", error);
-    return {
-      status: "failed",
-      syncedAt: new Date().toISOString(),
-      error: error instanceof Error ? error.message : String(error),
-    };
-  }
-}
-
 // Синхронизация новой заявки. Возвращает обновлённый блок integrations
-// либо null, если менять нечего (интеграции не настроены / уже отправлены).
+// либо null, если менять нечего (интеграция не настроена / уже отправлена).
 export async function syncLeadOnCreate(
-  lead: Lead,
-  managerUrl: string
+  lead: Lead
 ): Promise<LeadIntegrations | null> {
   const integrations: LeadIntegrations = { ...(lead.integrations ?? {}) };
-  let changed = false;
 
   if (isGoogleSheetsConfigured() && integrations.sheets?.status !== "sent") {
     integrations.sheets = await syncSheetsOnCreate(lead);
-    changed = true;
+    return integrations;
   }
 
-  if (isSlackConfigured() && integrations.slack?.status !== "sent") {
-    integrations.slack = await syncSlackOnCreate(lead, managerUrl);
-    changed = true;
-  }
-
-  return changed ? integrations : null;
+  return null;
 }
 
 // Обновляет строку в Google Sheets данными AI-анализа. Не создаёт дубликатов.
