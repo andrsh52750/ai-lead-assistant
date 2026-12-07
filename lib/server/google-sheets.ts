@@ -57,9 +57,64 @@ const SHEETS_API_BASE = "https://sheets.googleapis.com/v4/spreadsheets";
 const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 
 let cachedToken: GoogleSheetsAccessToken | null = null;
+let cachedSheetName: string | null = null;
+
+interface SpreadsheetMetaResponse {
+  sheets?: Array<{ properties?: { title?: string } }>;
+}
+
+// Определяет фактическое имя листа. Если заданное имя отсутствует в таблице
+// (например, лист переименован или локализован), используется первый лист.
+// Это устраняет ошибку "Unable to parse range", из-за которой строка заявки
+// не добавлялась в таблицу.
+async function resolveSheetName(
+  config: GoogleSheetsConfig,
+  token: string
+): Promise<string> {
+  if (cachedSheetName) return cachedSheetName;
+
+  const requested = config.sheetName;
+
+  try {
+    const response = await fetch(
+      `${SHEETS_API_BASE}/${config.spreadsheetId}?fields=sheets.properties.title`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+
+    if (response.ok) {
+      const data = (await response.json()) as SpreadsheetMetaResponse;
+      const titles = (data.sheets ?? [])
+        .map((sheet) => sheet.properties?.title)
+        .filter((title): title is string => Boolean(title));
+
+      if (titles.includes(requested)) {
+        cachedSheetName = requested;
+      } else if (titles.length > 0) {
+        console.warn(
+          `Лист "${requested}" не найден, используется "${titles[0]}".`
+        );
+        cachedSheetName = titles[0];
+      } else {
+        cachedSheetName = requested;
+      }
+    } else {
+      cachedSheetName = requested;
+    }
+  } catch {
+    cachedSheetName = requested;
+  }
+
+  return cachedSheetName;
+}
 
 function normalizePrivateKey(key: string): string {
   return key.includes("\\n") ? key.replace(/\\n/g, "\n") : key;
+}
+
+// В A1-нотации имя листа с пробелами или спецсимволами нужно оборачивать
+// в одинарные кавычки.
+function formatSheetName(name: string): string {
+  return /^[A-Za-z0-9_]+$/.test(name) ? name : `'${name.replace(/'/g, "''")}'`;
 }
 
 function base64Url(input: Buffer | string): string {
@@ -175,7 +230,8 @@ function parseRowNumber(updatedRange: string | undefined): number {
 export async function ensureHeaderRow(header: string[]): Promise<void> {
   const config = getGoogleSheetsConfig();
   const token = await getAccessToken();
-  const range = `${config.sheetName}!A1:${columnLetter(header.length - 1)}1`;
+  const sheetName = formatSheetName(await resolveSheetName(config, token));
+  const range = `${sheetName}!A1:${columnLetter(header.length - 1)}1`;
 
   const getResponse = await fetch(
     `${SHEETS_API_BASE}/${config.spreadsheetId}/values/${encodeURIComponent(
@@ -225,7 +281,8 @@ export async function appendRow(
   }
 
   const token = await getAccessToken();
-  const range = `${config.sheetName}!A:${columnLetter(Math.max(row.length - 1, 0))}`;
+  const sheetName = formatSheetName(await resolveSheetName(config, token));
+  const range = `${sheetName}!A:${columnLetter(Math.max(row.length - 1, 0))}`;
 
   const response = await fetch(
     `${SHEETS_API_BASE}/${config.spreadsheetId}/values/${encodeURIComponent(
@@ -271,8 +328,9 @@ export async function updateRow(
   }
 
   const token = await getAccessToken();
+  const sheetName = formatSheetName(await resolveSheetName(config, token));
   const lastColumn = columnLetter(Math.max(row.length - 1, 0));
-  const range = `${config.sheetName}!A${rowNumber}:${lastColumn}${rowNumber}`;
+  const range = `${sheetName}!A${rowNumber}:${lastColumn}${rowNumber}`;
 
   const response = await fetch(
     `${SHEETS_API_BASE}/${config.spreadsheetId}/values/${encodeURIComponent(
