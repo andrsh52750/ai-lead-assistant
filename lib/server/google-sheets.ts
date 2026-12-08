@@ -59,6 +59,11 @@ const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 let cachedToken: GoogleSheetsAccessToken | null = null;
 let cachedSheetName: string | null = null;
 
+// Позиция колонки с надёжным идентификатором заявки (ID) в строке таблицы.
+// ID заявки дописывается в конец строки и служит стабильным ключом, по
+// которому строка находится даже если сохранённый номер строки потерян.
+export const SHEET_ID_COLUMN_INDEX = 9;
+
 interface SpreadsheetMetaResponse {
   sheets?: Array<{ properties?: { title?: string } }>;
 }
@@ -243,7 +248,11 @@ export async function ensureHeaderRow(header: string[]): Promise<void> {
   if (getResponse.ok) {
     const data = (await getResponse.json()) as { values?: string[][] };
     const firstRow = data.values?.[0] ?? [];
-    if (firstRow.some((cell) => cell && cell.trim().length > 0)) {
+    const isPopulated = firstRow.some((cell) => cell && cell.trim().length > 0);
+    // Заголовок уже есть и содержит все нужные колонки — ничего не меняем.
+    // Если он короче ожидаемого (например, добавилась новая колонка), строку
+    // заголовков дописываем.
+    if (isPopulated && firstRow.length >= header.length) {
       return;
     }
   }
@@ -310,6 +319,66 @@ export async function appendRow(
     updatedRows: data.updates?.updatedRows ?? 1,
     rowNumber: parseRowNumber(data.updates?.updatedRange),
   };
+}
+
+// Ищет номер строки заявки по надёжному идентификатору (ID заявки хранится
+// в последней колонке строки). Если ID не найден — используется резервное
+// сопоставление по имени клиента и контакту для строк, добавленных до
+// появления колонки ID. Возвращает 1-based номер строки или 0, если не найдена.
+// Это позволяет обновлять существующую строку, не создавая дубликат.
+export async function findRowNumber(
+  leadId: string,
+  fallback?: { clientName: string; contact: string }
+): Promise<number> {
+  const config = getGoogleSheetsConfig();
+
+  if (!isGoogleSheetsConfigured()) {
+    throw new GoogleSheetsNotConfiguredError();
+  }
+
+  const token = await getAccessToken();
+  const sheetName = formatSheetName(await resolveSheetName(config, token));
+  const lastColumn = columnLetter(SHEET_ID_COLUMN_INDEX);
+  const range = `${sheetName}!A1:${lastColumn}`;
+
+  const response = await fetch(
+    `${SHEETS_API_BASE}/${config.spreadsheetId}/values/${encodeURIComponent(
+      range
+    )}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(
+      `Google Sheets вернул ошибку ${response.status}: ${text.slice(0, 500)}`
+    );
+  }
+
+  const data = (await response.json()) as { values?: string[][] };
+  const rows = data.values ?? [];
+
+  for (let index = 1; index < rows.length; index += 1) {
+    if (rows[index]?.[SHEET_ID_COLUMN_INDEX] === leadId) {
+      return index + 1;
+    }
+  }
+
+  if (fallback) {
+    for (let index = 1; index < rows.length; index += 1) {
+      const row = rows[index] ?? [];
+      const hasId = Boolean(row[SHEET_ID_COLUMN_INDEX]?.trim());
+      if (
+        !hasId &&
+        row[1] === fallback.clientName &&
+        row[2] === fallback.contact
+      ) {
+        return index + 1;
+      }
+    }
+  }
+
+  return 0;
 }
 
 // Обновляет существующую строку (например, после AI-анализа).

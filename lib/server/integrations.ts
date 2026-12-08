@@ -6,6 +6,7 @@
 import {
   appendRow,
   ensureHeaderRow,
+  findRowNumber,
   isGoogleSheetsConfigured,
   updateRow,
 } from "./google-sheets";
@@ -22,6 +23,7 @@ export const SHEET_HEADER = [
   "Приоритет",
   "Следующий шаг менеджера",
   "Черновик ответа",
+  "ID заявки",
 ];
 
 function formatDateTime(iso: string): string {
@@ -66,6 +68,7 @@ function buildSheetRow(lead: Lead, analysis?: LeadAiAnalysis): string[] {
     priorityLabels[analysis?.priority ?? lead.priority],
     analysis?.nextStep ?? "",
     analysis?.draftReply ?? "",
+    lead.id,
   ];
 }
 
@@ -126,24 +129,36 @@ export async function syncLeadAnalysis(
   try {
     const row = buildSheetRow(lead, analysis);
 
-    if (integrations.sheets?.rowNumber) {
-      await withTimeout(
-        updateRow(integrations.sheets.rowNumber, row),
-        INTEGRATION_TIMEOUT_MS
-      );
+    // Гарантируем актуальный заголовок (в т.ч. колонку с ID заявки).
+    await withTimeout(ensureHeaderRow(SHEET_HEADER), INTEGRATION_TIMEOUT_MS);
+
+    // Находим строку по надёжному идентификатору заявки (ID хранится в
+    // таблице). Сохранённый rowNumber может быть потерян или устареть —
+    // опираться только на него нельзя: это приводило к появлению дубликата
+    // или обновлению не той строки, оставляя поля AI-анализа пустыми.
+    let rowNumber = await withTimeout(
+      findRowNumber(lead.id, {
+        clientName: lead.clientName,
+        contact: lead.contact,
+      }),
+      INTEGRATION_TIMEOUT_MS
+    );
+
+    if (rowNumber <= 0) {
+      rowNumber = integrations.sheets?.rowNumber ?? 0;
+    }
+
+    if (rowNumber > 0) {
+      await withTimeout(updateRow(rowNumber, row), INTEGRATION_TIMEOUT_MS);
     } else {
-      await withTimeout(ensureHeaderRow(SHEET_HEADER), INTEGRATION_TIMEOUT_MS);
       const result = await withTimeout(appendRow(row), INTEGRATION_TIMEOUT_MS);
-      integrations.sheets = {
-        status: "sent",
-        rowNumber: result.rowNumber,
-        syncedAt: integrations.sheets?.syncedAt ?? new Date().toISOString(),
-      };
+      rowNumber = result.rowNumber;
     }
 
     integrations.sheets = {
       ...integrations.sheets,
       status: "sent",
+      rowNumber,
       analysisSyncedAt: analysis.analyzedAt,
       syncedAt: integrations.sheets?.syncedAt ?? new Date().toISOString(),
     };
