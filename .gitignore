@@ -37,3 +37,5 @@ next-env.d.ts
 .playwright-cli
 .playwright-mcp
 docker-compose.override.yml
+
+.env.docker
